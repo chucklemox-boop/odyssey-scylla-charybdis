@@ -1,0 +1,1726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Odyssey: Scylla & Charybdis</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+    }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #030a16;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: 'Courier New', Courier, monospace, sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      cursor: crosshair;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="gameCanvas"></canvas>
+
+  <script>
+    /* ==========================================================================
+       ODYSSEY: SCYLLA & CHARYBDIS — MOBILE & DESKTOP EDITION
+       High-Performance Procedural 8-Bit Retro Pixel-Art Canvas 2D Engine
+       Full Responsive Multi-Touch Virtual Joystick & Boost Support
+       100% Self-Contained — Zero External Dependencies
+       ========================================================================== */
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+      ctx.imageSmoothingEnabled = false;
+      if (whirlpool) {
+        whirlpool.x = W * 0.74;
+        whirlpool.y = H * 0.52;
+      }
+      if (scylla) {
+        scylla.initHeads();
+      }
+      // Update joystick & boost default anchor positions
+      joystick.baseX = Math.max(75, W * 0.14);
+      joystick.baseY = H - 90;
+      joystick.x = joystick.baseX;
+      joystick.y = joystick.baseY;
+
+      boostBtn.x = W - 75;
+      boostBtn.y = H - 90;
+    }
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', () => setTimeout(resize, 100));
+
+    // --- PROCEDURAL WEB AUDIO SYNTHESIZER ---
+    let audioCtx = null;
+    let audioMuted = false;
+
+    function initAudio() {
+      if (!audioCtx) {
+        try {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        } catch (e) {}
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+    ['keydown', 'pointerdown', 'touchstart', 'touchend', 'click'].forEach(evt => {
+      window.addEventListener(evt, initAudio, { once: true });
+    });
+
+    function playTone(freq, dur, type = 'sine', vol = 0.1) {
+      if (!audioCtx || audioMuted) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (e) {}
+    }
+
+    function playRowSound() {
+      playTone(115 + Math.random() * 30, 0.1, 'triangle', 0.035);
+    }
+    function playFireballSound() {
+      if (!audioCtx || audioMuted) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(70, audioCtx.currentTime + 0.35);
+        gain.gain.setValueAtTime(0.24, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.35);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.35);
+      } catch (e) {}
+    }
+    function playHitSound() {
+      if (!audioCtx || audioMuted) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(20, audioCtx.currentTime + 0.3);
+        gain.gain.setValueAtTime(0.35, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.3);
+      } catch (e) {}
+    }
+    function playPowerupSound() {
+      [320, 480, 640, 800].forEach((f, i) => {
+        setTimeout(() => playTone(f, 0.08, 'sine', 0.1), i * 45);
+      });
+    }
+    function playVictorySound() {
+      [400, 500, 600, 800, 1000].forEach((f, i) => {
+        setTimeout(() => playTone(f, 0.4, 'triangle', 0.2), i * 130);
+      });
+    }
+    function playDefeatSound() {
+      [240, 180, 130, 80].forEach((f, i) => {
+        setTimeout(() => playTone(f, 0.35, 'sawtooth', 0.2), i * 110);
+      });
+    }
+
+    // --- KEYBOARD & MULTI-TOUCH CONTROLS ---
+    const keys = {
+      up: false, down: false, left: false, right: false, boost: false
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'KeyW'].includes(e.code)) keys.up = true;
+      if (['ArrowDown', 'KeyS'].includes(e.code)) keys.down = true;
+      if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = true;
+      if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = true;
+      if (['Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) keys.boost = true;
+      if (e.code === 'KeyP') togglePause();
+      if (e.code === 'KeyR') resetGame();
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (['ArrowUp', 'KeyW'].includes(e.code)) keys.up = false;
+      if (['ArrowDown', 'KeyS'].includes(e.code)) keys.down = false;
+      if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = false;
+      if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = false;
+      if (['Space', 'ShiftLeft', 'ShiftRight'].includes(e.code)) keys.boost = false;
+    });
+
+    // Virtual Touch Controls State
+    let isTouchActive = false;
+    const joystick = {
+      active: false,
+      touchId: null,
+      baseX: 85,
+      baseY: H - 90,
+      x: 85,
+      y: H - 90,
+      radius: 46,
+      stickRadius: 22,
+      inputX: 0,
+      inputY: 0
+    };
+
+    const boostBtn = {
+      active: false,
+      touchId: null,
+      x: W - 75,
+      y: H - 90,
+      radius: 36
+    };
+
+    // Touch Event Handlers for Mobile
+    function handleTouchStart(e) {
+      initAudio();
+      isTouchActive = true;
+
+      // Tap-to-Restart on Game Over / Victory
+      if (gameState === 'DEFEAT' || gameState === 'VICTORY') {
+        resetGame();
+        return;
+      }
+
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        const tx = t.clientX;
+        const ty = t.clientY;
+
+        // Check Audio Toggle Button tap in HUD
+        if (ty <= 65 && tx >= W - 120 && tx <= W - 40) {
+          audioMuted = !audioMuted;
+          continue;
+        }
+
+        // Check Boost Button touch (Right side of screen)
+        const distToBoost = Math.hypot(tx - boostBtn.x, ty - boostBtn.y);
+        if (distToBoost < boostBtn.radius + 20 || (tx > W * 0.65 && ty > H * 0.55)) {
+          boostBtn.active = true;
+          boostBtn.touchId = t.identifier;
+          continue;
+        }
+
+        // Left Side: Joystick Touch
+        if (tx < W * 0.65 && ty > H * 0.35 && !joystick.active) {
+          joystick.active = true;
+          joystick.touchId = t.identifier;
+          joystick.baseX = tx;
+          joystick.baseY = ty;
+          joystick.x = tx;
+          joystick.y = ty;
+          joystick.inputX = 0;
+          joystick.inputY = 0;
+        }
+      }
+    }
+
+    function handleTouchMove(e) {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (joystick.active && t.identifier === joystick.touchId) {
+          const dx = t.clientX - joystick.baseX;
+          const dy = t.clientY - joystick.baseY;
+          const dist = Math.hypot(dx, dy);
+          const maxR = joystick.radius;
+
+          if (dist > maxR) {
+            joystick.x = joystick.baseX + (dx / dist) * maxR;
+            joystick.y = joystick.baseY + (dy / dist) * maxR;
+          } else {
+            joystick.x = t.clientX;
+            joystick.y = t.clientY;
+          }
+
+          joystick.inputX = Math.max(-1, Math.min(1, dx / maxR));
+          joystick.inputY = Math.max(-1, Math.min(1, dy / maxR));
+        }
+      }
+    }
+
+    function handleTouchEnd(e) {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (joystick.active && t.identifier === joystick.touchId) {
+          joystick.active = false;
+          joystick.touchId = null;
+          joystick.x = joystick.baseX;
+          joystick.y = joystick.baseY;
+          joystick.inputX = 0;
+          joystick.inputY = 0;
+        }
+        if (boostBtn.active && t.identifier === boostBtn.touchId) {
+          boostBtn.active = false;
+          boostBtn.touchId = null;
+        }
+      }
+    }
+
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handleTouchStart(e); }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); handleTouchMove(e); }, { passive: false });
+    canvas.addEventListener('touchend', (e) => { e.preventDefault(); handleTouchEnd(e); }, { passive: false });
+    canvas.addEventListener('touchcancel', (e) => { e.preventDefault(); handleTouchEnd(e); }, { passive: false });
+
+    // Tap/Click to Restart
+    window.addEventListener('pointerdown', (e) => {
+      initAudio();
+      if (gameState === 'DEFEAT' || gameState === 'VICTORY') {
+        resetGame();
+      }
+    });
+
+    // --- SCREEN JUICE, PARTICLES & EXPLOSIONS ---
+    let screenShake = 0;
+    let flashIntensity = 0;
+    const particles = [];
+    const floatingTexts = [];
+
+    function triggerScreenJuice(shakeAmount = 14, flashAmount = 0.4) {
+      screenShake = Math.max(screenShake, shakeAmount);
+      flashIntensity = Math.max(flashIntensity, flashAmount);
+    }
+
+    function addFloatingText(text, x, y, color = '#ff3344') {
+      floatingTexts.push({
+        text,
+        x,
+        y,
+        vy: -1.4,
+        alpha: 1.0,
+        color
+      });
+    }
+
+    function spawnSplash(x, y, count = 3, color = 'rgba(255, 255, 255, 0.6)') {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: x + (Math.random() * 8 - 4),
+          y: y + (Math.random() * 8 - 4),
+          vx: (Math.random() * 2 - 1) * 0.8,
+          vy: Math.random() * 1.5 + 0.5,
+          size: Math.random() * 3 + 2,
+          life: 1.0,
+          color: color
+        });
+      }
+    }
+
+    function spawnExplosion(x, y, isDirectHit = true) {
+      const count = isDirectHit ? 24 : 14;
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = Math.random() * 4.2 + 1.2;
+        const colors = ['#ffffff', '#ffea00', '#ff5500', '#ff1100', '#444444'];
+        const chosenColor = colors[Math.floor(Math.random() * colors.length)];
+
+        particles.push({
+          x: x + (Math.random() * 8 - 4),
+          y: y + (Math.random() * 8 - 4),
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd - 0.5,
+          size: Math.random() * 4 + 3,
+          life: 1.0,
+          decay: 0.035 + Math.random() * 0.03,
+          color: chosenColor
+        });
+      }
+
+      // Shockwave ring
+      particles.push({
+        x: x,
+        y: y,
+        isRing: true,
+        radius: 6,
+        maxRadius: 30,
+        life: 1.0,
+        color: 'rgba(255, 100, 0, 0.8)'
+      });
+    }
+
+    // --- GAME ENTITIES ---
+
+    // 1. Player Greek Trireme (Greek War Galley)
+    class Trireme {
+      constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.hitRadius = 22;
+        this.tilt = 0;
+        this.oarFrame = 0;
+        this.rowTimer = 0;
+        this.shieldTimer = 0;
+      }
+
+      update(input, whirlpool) {
+        // Boost Mechanic: Supports keyboard (Space/Shift) or mobile Boost button
+        const isBoosting = (input.boost || boostBtn.active) && stamina > 5;
+        if (isBoosting) {
+          stamina = Math.max(0, stamina - 0.7);
+          spawnSplash(this.x - 14, this.y + 45, 2, 'rgba(0, 240, 255, 0.7)');
+          spawnSplash(this.x + 14, this.y + 45, 2, 'rgba(0, 240, 255, 0.7)');
+        } else {
+          stamina = Math.min(100, stamina + 0.35);
+        }
+
+        const moveSpeed = isBoosting ? 8.0 : 4.5;
+
+        // Combined keyboard & touch joystick inputs
+        let moveX = 0;
+        let moveY = 0;
+
+        if (input.left) moveX -= 1;
+        if (input.right) moveX += 1;
+        if (input.up) moveY -= 1;
+        if (input.down) moveY += 1;
+
+        if (joystick.active && (joystick.inputX !== 0 || joystick.inputY !== 0)) {
+          moveX += joystick.inputX;
+          moveY += joystick.inputY;
+        }
+
+        // Clamp combined vector magnitude to 1.0
+        const moveMag = Math.hypot(moveX, moveY);
+        if (moveMag > 1.0) {
+          moveX /= moveMag;
+          moveY /= moveMag;
+        }
+
+        if (moveMag > 0.1) {
+          this.rowTimer++;
+          if (this.rowTimer % 12 === 0) playRowSound();
+        }
+
+        // Apply player steering velocity
+        this.x += moveX * moveSpeed;
+        this.y += moveY * moveSpeed;
+
+        // Smooth bank/tilt angle
+        const targetTilt = moveX * 0.16;
+        this.tilt += (targetTilt - this.tilt) * 0.14;
+
+        // Exact Whirlpool Inward Gravitational Pull Model
+        const dx = whirlpool.x - this.x;
+        const dy = whirlpool.y - this.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > 0.001) {
+          const dirX = dx / dist;
+          const dirY = dy / dist;
+          const pull = Math.min(3.2, Math.max(0.8, 350 / (dist + 50)));
+          this.x += dirX * pull;
+          this.y += dirY * pull * 0.5;
+        }
+
+        // Distance progress up the strait
+        const forwardVoyageSpeed = (input.up || joystick.inputY < -0.3 ? 0.32 : 0.18) + (isBoosting ? 0.35 : 0);
+        distanceMeters += forwardVoyageSpeed;
+        score += forwardVoyageSpeed * 1.5;
+
+        // Boundaries (Left cliff and screen edges)
+        const leftLimit = Math.max(140, W * 0.13);
+        const rightLimit = W - 30;
+        const bottomLimit = H - 45;
+
+        if (this.x < leftLimit) this.x = leftLimit;
+        if (this.x > rightLimit) this.x = rightLimit;
+        if (this.y > bottomLimit) this.y = bottomLimit;
+
+        if (this.shieldTimer > 0) this.shieldTimer--;
+        this.oarFrame += (moveMag > 0.1 ? 0.18 : 0.06);
+
+        // Stern wake splashes
+        if (Math.random() < 0.4) {
+          spawnSplash(this.x - 8, this.y + 44, 1);
+          spawnSplash(this.x + 8, this.y + 44, 1);
+        }
+      }
+
+      draw(ctx) {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.tilt);
+
+        // Shield Bubble
+        if (this.shieldTimer > 0) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 50, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(0, 220, 255, 0.25)';
+          ctx.fill();
+          ctx.strokeStyle = '#00ffff';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+
+        // Water Wake Foam behind ship
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(-12, 45);
+        ctx.lineTo(-26, 68 + Math.sin(this.oarFrame * 2) * 6);
+        ctx.lineTo(0, 54);
+        ctx.lineTo(26, 68 + Math.sin(this.oarFrame * 2) * 6);
+        ctx.lineTo(12, 45);
+        ctx.closePath();
+        ctx.fill();
+
+        // 6 Animated Rowing Oars on Left & Right
+        const oarSweep = Math.sin(this.oarFrame) * 14;
+        ctx.strokeStyle = '#4a240c';
+        ctx.lineWidth = 3;
+
+        for (let i = -22; i <= 24; i += 9) {
+          // Left oar
+          ctx.beginPath();
+          ctx.moveTo(-14, i);
+          ctx.lineTo(-40 + oarSweep * 0.35, i + oarSweep);
+          ctx.stroke();
+          // Left oar blade
+          ctx.fillStyle = '#c2722b';
+          ctx.fillRect(-44 + oarSweep * 0.35, i + oarSweep - 2, 6, 4);
+
+          // Right oar
+          ctx.beginPath();
+          ctx.moveTo(14, i);
+          ctx.lineTo(40 - oarSweep * 0.35, i + oarSweep);
+          ctx.stroke();
+          // Right oar blade
+          ctx.fillStyle = '#c2722b';
+          ctx.fillRect(38 - oarSweep * 0.35, i + oarSweep - 2, 6, 4);
+        }
+
+        // Wooden Hull (Top-Down Trireme View pointing UP)
+        ctx.fillStyle = '#3a1c06';
+        ctx.beginPath();
+        ctx.moveTo(0, -52); // Prow tip
+        ctx.bezierCurveTo(24, -25, 22, 35, 0, 48); // Stern
+        ctx.bezierCurveTo(-22, 35, -24, -25, 0, -52);
+        ctx.closePath();
+        ctx.fill();
+
+        // Inner Hull Cedar Planks
+        ctx.fillStyle = '#9c5324';
+        ctx.beginPath();
+        ctx.moveTo(0, -48);
+        ctx.bezierCurveTo(20, -22, 18, 32, 0, 44);
+        ctx.bezierCurveTo(-18, 32, -20, -22, 0, -48);
+        ctx.closePath();
+        ctx.fill();
+
+        // Deck Center Gangway & Planks
+        ctx.fillStyle = '#6e3816';
+        ctx.fillRect(-7, -28, 14, 60);
+
+        // Deck Crossbeams
+        ctx.fillStyle = '#4a240c';
+        for (let y = -24; y <= 26; y += 10) {
+          ctx.fillRect(-12, y, 24, 2);
+        }
+
+        // Bronze Prow Ram
+        ctx.fillStyle = '#ffd700';
+        ctx.beginPath();
+        ctx.moveTo(0, -56);
+        ctx.lineTo(6, -46);
+        ctx.lineTo(-6, -46);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#b8860b';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Mast & Billowing Canvas Sail across beam
+        ctx.fillStyle = '#4a240c';
+        ctx.fillRect(-28, -12, 56, 3); // Yardarm
+
+        // Sail
+        ctx.fillStyle = '#f8f4e6';
+        ctx.beginPath();
+        ctx.moveTo(-26, -10);
+        ctx.quadraticCurveTo(0, -18, 26, -10);
+        ctx.lineTo(24, 2);
+        ctx.quadraticCurveTo(0, -4, -24, 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#dcd0b0';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Greek Red Emblem on Sail
+        ctx.fillStyle = '#b22222';
+        ctx.beginPath();
+        ctx.arc(0, -8, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Stern Steering Oars
+        ctx.fillStyle = '#ffd700';
+        ctx.beginPath();
+        ctx.arc(0, 42, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    // 2. Charybdis Whirlpool (Right Side Vortex with Dynamic Pursuit Drift)
+    class Charybdis {
+      constructor() {
+        this.x = W * 0.74;
+        this.y = H * 0.52;
+        this.radius = 330;
+        this.coreRadius = 45;
+        this.angle = 0;
+        this.flotsam = [];
+
+        for (let i = 0; i < 26; i++) {
+          this.flotsam.push({
+            type: i % 3 === 0 ? 'wood' : (i % 3 === 1 ? 'fish' : 'wood'),
+            dist: 65 + Math.random() * 250,
+            angle: Math.random() * Math.PI * 2,
+            speed: 0.012 + Math.random() * 0.02,
+            size: 2 + Math.random() * 3
+          });
+        }
+      }
+
+      update(player) {
+        // Dynamic Pursuit: Whirlpool actively drifts and tracks toward the player's boat
+        if (player) {
+          this.x += (player.x - this.x) * 0.008;
+          this.y += (player.y - this.y) * 0.008;
+        }
+
+        this.angle += 0.035;
+        this.flotsam.forEach(p => {
+          p.angle += p.speed * (1 + (1 - p.dist / this.radius));
+          p.dist -= 0.15;
+          if (p.dist < this.coreRadius + 10) {
+            p.dist = this.radius * (0.8 + Math.random() * 0.2);
+          }
+        });
+      }
+
+      draw(ctx) {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+
+        // Suction Gradient Outer Zone
+        for (let r = this.radius; r > this.coreRadius; r -= 20) {
+          const alpha = 0.16 * (1 - r / this.radius);
+          ctx.fillStyle = `rgba(0, 160, 255, ${alpha})`;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 1.15, r * 0.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Concentric Blue & White Spiral Arms
+        const numArms = 14;
+        for (let arm = 0; arm < numArms; arm++) {
+          const armAngle = this.angle + arm * ((Math.PI * 2) / numArms);
+          ctx.strokeStyle = arm % 2 === 0 ? 'rgba(255, 255, 255, 0.85)' : 'rgba(56, 189, 248, 0.8)';
+          ctx.lineWidth = arm % 2 === 0 ? 3 : 4;
+          ctx.beginPath();
+
+          for (let r = this.coreRadius; r < this.radius; r += 8) {
+            const theta = armAngle + (r * 0.024);
+            const px = Math.cos(theta) * (r * 1.15);
+            const py = Math.sin(theta) * (r * 0.8);
+            if (r === this.coreRadius) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+
+        // Orbiting Flotsam & Swimming Fish
+        this.flotsam.forEach(p => {
+          const px = Math.cos(p.angle) * (p.dist * 1.15);
+          const py = Math.sin(p.angle) * (p.dist * 0.8);
+
+          if (p.type === 'fish') {
+            ctx.fillStyle = '#68a2bf';
+            ctx.beginPath();
+            ctx.ellipse(px, py, 6, 3, p.angle, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = '#8b5a2b';
+            ctx.fillRect(px - 5, py - 2, 10, 4);
+          }
+        });
+
+        // Deep Black/Navy Abyss Core
+        ctx.fillStyle = '#01050e';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, this.coreRadius * 1.15, this.coreRadius * 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#00ffff';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
+    // 3. Scylla (Synchronized Continuous Wall of Fire from All 6 Heads)
+    class Scylla {
+      constructor() {
+        this.heads = [];
+        this.waveInterval = 72; // Synchronized wave rhythm: 1.2s (72 frames at 60 FPS)
+        this.timer = 0;
+        this.chargeFrames = 20; // 0.33s telegraph flash before release
+        this.initHeads();
+      }
+
+      initHeads() {
+        this.heads = [];
+        const count = 6;
+        const topY = 160;
+        const bottomY = H - 90;
+        const spacing = (bottomY - topY) / (count - 1);
+
+        for (let i = 0; i < count; i++) {
+          const y = topY + spacing * i;
+          this.heads.push({
+            id: i,
+            x: Math.min(135, W * 0.12),
+            y: y,
+            state: 'idle',
+            chargeProgress: 0
+          });
+        }
+      }
+
+      update(player, fireballs) {
+        this.timer++;
+
+        const wavePhase = this.timer % this.waveInterval;
+
+        // Synchronized charging telegraph before release
+        if (wavePhase >= this.waveInterval - this.chargeFrames) {
+          const progress = (wavePhase - (this.waveInterval - this.chargeFrames)) / this.chargeFrames;
+          this.heads.forEach(h => {
+            h.state = 'charge';
+            h.chargeProgress = progress;
+          });
+        } else {
+          this.heads.forEach(h => {
+            h.state = 'idle';
+            h.chargeProgress = 0;
+          });
+        }
+
+        // Exact moment of synchronized barrage release
+        if (wavePhase === 0) {
+          playFireballSound();
+          this.heads.forEach(h => {
+            h.state = 'fire';
+            const fireOriginX = h.x + 35;
+            const fireOriginY = h.y;
+            const speed = 5.2;
+            fireballs.push(new WallFireball(fireOriginX, fireOriginY, speed));
+          });
+        }
+      }
+
+      draw(ctx) {
+        this.heads.forEach(h => {
+          ctx.save();
+          ctx.translate(h.x, h.y);
+
+          // Synchronized Charging Maw Glow
+          if (h.state === 'charge') {
+            const flashAlpha = 0.6 + Math.sin(Date.now() * 0.04) * 0.35;
+            ctx.beginPath();
+            ctx.arc(32, 2, 8 + h.chargeProgress * 16, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 120, 0, ${flashAlpha})`;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(32, 2, 4 + h.chargeProgress * 9, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 255, 200, ${flashAlpha})`;
+            ctx.fill();
+          }
+
+          // Sea Dragon Head Built into Cliff
+          ctx.fillStyle = '#3a5560';
+          ctx.beginPath();
+          ctx.moveTo(-15, -18);
+          ctx.lineTo(20, -16);
+          ctx.lineTo(34, -4);
+          ctx.lineTo(38, 4);   // Snout
+          ctx.lineTo(18, 6);   // Upper jaw
+          ctx.lineTo(32, 18);  // Lower jaw
+          ctx.lineTo(14, 22);
+          ctx.lineTo(-15, 16);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#1b2a30';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Spiky Dark Horns / Crest
+          ctx.fillStyle = '#20323a';
+          ctx.beginPath();
+          ctx.moveTo(-5, -16); ctx.lineTo(-12, -32); ctx.lineTo(6, -16);
+          ctx.moveTo(8, -16); ctx.lineTo(6, -28); ctx.lineTo(18, -14);
+          ctx.fill();
+
+          // Ventral Neck Plates (Pale Yellow/Cream)
+          ctx.fillStyle = '#d4c88a';
+          ctx.beginPath();
+          ctx.moveTo(-12, 14);
+          ctx.lineTo(12, 14);
+          ctx.lineTo(8, 22);
+          ctx.lineTo(-12, 22);
+          ctx.closePath();
+          ctx.fill();
+
+          // Sharp White Teeth
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(16, 5); ctx.lineTo(20, 11); ctx.lineTo(24, 5);
+          ctx.moveTo(26, 5); ctx.lineTo(30, 11); ctx.lineTo(34, 5);
+          ctx.moveTo(16, 17); ctx.lineTo(20, 12); ctx.lineTo(24, 17);
+          ctx.moveTo(25, 17); ctx.lineTo(29, 12); ctx.lineTo(33, 17);
+          ctx.fill();
+
+          // Glowing Red Eye with Yellow Pupil
+          ctx.fillStyle = '#ff1122';
+          ctx.beginPath();
+          ctx.arc(18, -4, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffff00';
+          ctx.fillRect(19, -5, 2, 2);
+
+          ctx.restore();
+        });
+      }
+    }
+
+    // 4. Synchronized Wall of Fire Fireball with Glowing Flame Trail & Hitbox
+    class WallFireball {
+      constructor(x, y, vx) {
+        this.x = x;
+        this.y = y;
+        this.vx = vx;
+        this.radius = 12;
+        this.active = true;
+        this.trail = [];
+      }
+
+      update(player) {
+        this.x += this.vx;
+
+        // Trailing Flame Particles
+        this.trail.push({
+          x: this.x - this.vx * 1.0 + (Math.random() * 6 - 3),
+          y: this.y + (Math.random() * 6 - 3),
+          size: 6 + Math.random() * 5,
+          life: 1.0
+        });
+
+        this.trail.forEach(t => {
+          t.x -= this.vx * 0.22;
+          t.life -= 0.08;
+        });
+        this.trail = this.trail.filter(t => t.life > 0);
+
+        // Accurate Circular Hitbox Collision with Galley
+        const distToBoat = Math.hypot(this.x - player.x, this.y - player.y);
+        if (distToBoat < this.radius + player.hitRadius) {
+          this.active = false;
+          if (player.shieldTimer <= 0) {
+            hp = Math.max(0, hp - 15);
+            playHitSound();
+            triggerScreenJuice(14, 0.4);
+            addFloatingText('-15 HP', player.x, player.y - 30, '#ef4444');
+            spawnExplosion(this.x, this.y, true);
+
+            if (hp <= 0) {
+              triggerDefeat("Incinerated by Scylla's synchronized wall of fire!");
+            }
+          } else {
+            playHitSound();
+            triggerScreenJuice(6, 0.2);
+            addFloatingText('BLOCKED', player.x, player.y - 30, '#00ffff');
+            spawnExplosion(this.x, this.y, false);
+          }
+        }
+
+        if (this.x > W + 60) {
+          this.active = false;
+        }
+      }
+
+      draw(ctx) {
+        // Trailing Flame
+        this.trail.forEach(t => {
+          ctx.fillStyle = `rgba(255, ${Math.floor(130 * t.life)}, 0, ${t.life * 0.8})`;
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, t.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Fireball Core
+        ctx.save();
+        ctx.translate(this.x, this.y);
+
+        const grad = ctx.createRadialGradient(0, 0, 3, 0, 0, this.radius * 1.8);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.3, '#ffea00');
+        grad.addColorStop(0.7, '#ff3300');
+        grad.addColorStop(1, 'rgba(255, 0, 0, 0)');
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, this.radius * 1.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    // 5. Grand Greek Finish Line Arch with Marble Columns
+    class FinishLineArch {
+      constructor() {
+        this.y = 120;
+      }
+
+      draw(ctx, progressPct) {
+        const leftX = Math.max(140, W * 0.13);
+        const rightX = W - 35;
+        const archWidth = rightX - leftX;
+        const yPos = this.y;
+
+        // Marble Arch Pediment / Header
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(leftX, yPos - 18, archWidth, 22);
+        ctx.fillStyle = '#d4af37';
+        ctx.fillRect(leftX, yPos - 22, archWidth, 4);
+        ctx.fillRect(leftX, yPos + 4, archWidth, 3);
+
+        // Pediment Gold Inscription
+        ctx.fillStyle = '#d4af37';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('🏛️  THE OPEN AEGEAN SEA — FINISH LINE  🏛️', leftX + archWidth / 2, yPos - 3);
+
+        // Fluted Marble Columns
+        const numColumns = Math.max(4, Math.floor(archWidth / 90));
+        const colSpacing = archWidth / (numColumns - 1);
+        for (let i = 0; i < numColumns; i++) {
+          const cx = leftX + colSpacing * i;
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(cx - 7, yPos + 7, 14, 4);
+          ctx.fillRect(cx - 7, yPos + 48, 14, 4);
+          ctx.fillStyle = '#f1f5f9';
+          ctx.fillRect(cx - 5, yPos + 11, 10, 37);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(cx - 2, yPos + 11, 2, 37);
+        }
+
+        // Golden Laurel Banners Hanging Between Columns
+        ctx.strokeStyle = '#ffd700';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < numColumns - 1; i++) {
+          const cx1 = leftX + colSpacing * i;
+          const cx2 = leftX + colSpacing * (i + 1);
+          ctx.beginPath();
+          ctx.moveTo(cx1, yPos + 12);
+          ctx.quadraticCurveTo((cx1 + cx2) / 2, yPos + 26, cx2, yPos + 12);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 6. Divine Favor (Powerup)
+    class Powerup {
+      constructor(x, y, type) {
+        this.x = x;
+        this.y = y;
+        this.type = type;
+        this.radius = 14;
+        this.pulse = 0;
+        this.active = true;
+      }
+
+      update() {
+        this.pulse += 0.06;
+        this.y += 0.8;
+        if (this.y > H + 30) this.active = false;
+      }
+
+      draw(ctx) {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+
+        const scale = 1 + Math.sin(this.pulse) * 0.15;
+        ctx.scale(scale, scale);
+
+        ctx.beginPath();
+        ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = this.type === 'hp' ? '#10b981' : (this.type === 'shield' ? '#00d2ff' : '#ffd700');
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(this.type === 'hp' ? '┼' : (this.type === 'shield' ? '🛡' : '⚡'), 0, 1);
+
+        ctx.restore();
+      }
+    }
+
+    // --- GAME CONTROLLER & STATE ---
+    let gameState = 'PLAYING';
+    let hp = 100;
+    const maxHp = 100;
+    let stamina = 100;
+    let distanceMeters = 50;
+    const totalDistance = 1000;
+    let score = 116;
+    let voyageTime = 0;
+    let defeatReason = '';
+
+    let player = new Trireme(W * 0.28, H - 140);
+    let whirlpool = new Charybdis();
+    let scylla = new Scylla();
+    let finishLine = new FinishLineArch();
+    let fireballs = [];
+    let powerups = [];
+
+    function resetGame() {
+      resize();
+      hp = 100;
+      stamina = 100;
+      distanceMeters = 50;
+      score = 116;
+      voyageTime = 0;
+      defeatReason = '';
+      screenShake = 0;
+      flashIntensity = 0;
+      gameState = 'PLAYING';
+
+      player = new Trireme(W * 0.28, H - 140);
+      whirlpool = new Charybdis();
+      scylla = new Scylla();
+      finishLine = new FinishLineArch();
+      fireballs = [];
+      powerups = [];
+      particles.length = 0;
+      floatingTexts.length = 0;
+    }
+
+    function togglePause() {
+      if (gameState === 'PLAYING') gameState = 'PAUSED';
+      else if (gameState === 'PAUSED') gameState = 'PLAYING';
+    }
+
+    function triggerDefeat(reason) {
+      if (gameState !== 'PLAYING') return;
+      gameState = 'DEFEAT';
+      defeatReason = reason;
+      playDefeatSound();
+    }
+
+    function triggerVictory() {
+      if (gameState !== 'PLAYING') return;
+      gameState = 'VICTORY';
+      playVictorySound();
+    }
+
+    // --- ENVIRONMENT & WATER RENDERING ---
+    let waveScroll = 0;
+
+    function drawEnvironment(ctx) {
+      // 1. Deep Ocean Base Color
+      ctx.fillStyle = '#0a233a';
+      ctx.fillRect(0, 0, W, H);
+
+      // 2. Subtle Ocean Tile Grid
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+      ctx.lineWidth = 1;
+      const gridSize = 40;
+      for (let x = 0; x < W; x += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      for (let y = 0; y < H; y += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+
+      // 3. Animated Sea Foam Ripples Scrolling Downwards
+      waveScroll = (waveScroll + 0.6) % 60;
+      ctx.strokeStyle = 'rgba(0, 200, 255, 0.07)';
+      ctx.lineWidth = 2;
+      for (let y = waveScroll - 60; y < H; y += 60) {
+        ctx.beginPath();
+        for (let x = Math.min(140, W * 0.13); x < W; x += 40) {
+          const wy = y + Math.sin(x * 0.02 + waveScroll * 0.1) * 4;
+          if (x === Math.min(140, W * 0.13)) ctx.moveTo(x, wy);
+          else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+      }
+
+      // 4. Left Rocky Cliff Face (Dark Shaded Stone)
+      const cliffW = Math.min(140, W * 0.13);
+      ctx.fillStyle = '#16202c';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(cliffW, 0);
+      ctx.lineTo(cliffW - 15, H * 0.2);
+      ctx.lineTo(cliffW + 10, H * 0.45);
+      ctx.lineTo(cliffW - 10, H * 0.7);
+      ctx.lineTo(cliffW + 15, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // Rock Highlights & Crags
+      ctx.strokeStyle = '#2c3e50';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#0e1620';
+      ctx.lineWidth = 2;
+      for (let y = 30; y < H; y += 45) {
+        ctx.beginPath();
+        ctx.moveTo(10, y);
+        ctx.lineTo(cliffW - 20, y + 10);
+        ctx.stroke();
+      }
+    }
+
+    // --- RESPONSIVE GOLDEN TOP HUD ---
+    function drawHUD(ctx) {
+      const isSmallScreen = W < 720;
+      const barX = 10;
+      const barY = 8;
+      const barW = W - 20;
+      const barH = isSmallScreen ? 62 : 56;
+
+      // 1. Ornate Top Frame
+      ctx.fillStyle = '#100b08';
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, barH, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#9c5a2b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Top Center Medallion
+      ctx.fillStyle = '#9c5a2b';
+      ctx.beginPath();
+      ctx.arc(W / 2, barY + 2, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#100b08';
+      ctx.beginPath();
+      ctx.arc(W / 2, barY + 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (!isSmallScreen) {
+        // Desktop / Tablet Layout
+        // HULL HEALTH
+        ctx.fillStyle = '#ffd700';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('HULL', barX + 14, barY + 22);
+        ctx.fillText('HEALTH', barX + 14, barY + 36);
+
+        const hpBarX = barX + 70;
+        const hpBarY = barY + 16;
+        const hpBarW = Math.min(200, (W - 450) * 0.5);
+        const hpBarH = 18;
+
+        ctx.fillStyle = '#05101a';
+        ctx.beginPath();
+        ctx.roundRect(hpBarX, hpBarY, hpBarW, hpBarH, 9);
+        ctx.fill();
+        ctx.strokeStyle = '#b87333';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        const hpPct = Math.max(0, hp / maxHp);
+        const hpColor = hpPct > 0.5 ? '#4ade80' : (hpPct > 0.25 ? '#facc15' : '#ef4444');
+        ctx.fillStyle = hpColor;
+        ctx.beginPath();
+        ctx.roundRect(hpBarX + 2, hpBarY + 2, (hpBarW - 4) * hpPct, hpBarH - 4, 7);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${Math.ceil(hp)}/100 HP`, hpBarX + hpBarW / 2, hpBarY + 13);
+
+        // STRAIT OF MESSINA
+        const progBarX = W / 2 - 130;
+        const progBarY = barY + 32;
+        const progBarW = 260;
+        const progBarH = 10;
+
+        ctx.fillStyle = '#ffd700';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('STRAIT OF MESSINA', progBarX, barY + 20);
+
+        const progPct = Math.min(1, distanceMeters / totalDistance);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${Math.floor(progPct * 100)}% (${Math.floor(distanceMeters)}M)`, progBarX + progBarW, barY + 20);
+
+        ctx.fillStyle = '#05101a';
+        ctx.beginPath();
+        ctx.roundRect(progBarX, progBarY, progBarW, progBarH, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#b87333';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.roundRect(progBarX + 1.5, progBarY + 1.5, (progBarW - 3) * progPct, progBarH - 3, 3.5);
+        ctx.fill();
+
+        const shipMarkerX = progBarX + (progBarW - 3) * progPct;
+        ctx.fillStyle = '#ffd700';
+        ctx.beginPath();
+        ctx.moveTo(shipMarkerX, progBarY - 4);
+        ctx.lineTo(shipMarkerX + 4, progBarY);
+        ctx.lineTo(shipMarkerX - 4, progBarY);
+        ctx.closePath();
+        ctx.fill();
+
+        // STAMINA & Score
+        const stBarX = barW - 200;
+        const stBarY = barY + 32;
+        const stBarW = 80;
+        const stBarH = 10;
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('STAMINA (BOOST)', stBarX, barY + 20);
+
+        ctx.fillStyle = '#05101a';
+        ctx.beginPath();
+        ctx.roundRect(stBarX, stBarY, stBarW, stBarH, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const stPct = Math.max(0, stamina / 100);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.roundRect(stBarX + 1.5, stBarY + 1.5, (stBarW - 3) * stPct, stBarH - 3, 3.5);
+        ctx.fill();
+
+        // Audio Toggle
+        ctx.fillStyle = '#1a2332';
+        ctx.beginPath();
+        ctx.arc(barW - 85, barY + 27, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffd700';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(audioMuted ? '🔇' : '🔊', barW - 85, barY + 31);
+
+        // Score
+        ctx.fillStyle = '#ffd700';
+        ctx.font = 'bold 15px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(String(Math.floor(score)).padStart(4, '0'), barW - 10, barY + 32);
+
+      } else {
+        // Mobile / Small Screen Compact Layout
+        // Row 1: Health (Left), Score (Right)
+        const hpBarW = (barW - 100) * 0.48;
+        const hpBarX = barX + 10;
+        const hpBarY = barY + 10;
+        const hpBarH = 14;
+
+        ctx.fillStyle = '#05101a';
+        ctx.beginPath();
+        ctx.roundRect(hpBarX, hpBarY, hpBarW, hpBarH, 7);
+        ctx.fill();
+        ctx.strokeStyle = '#b87333';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const hpPct = Math.max(0, hp / maxHp);
+        const hpColor = hpPct > 0.5 ? '#4ade80' : (hpPct > 0.25 ? '#facc15' : '#ef4444');
+        ctx.fillStyle = hpColor;
+        ctx.beginPath();
+        ctx.roundRect(hpBarX + 1.5, hpBarY + 1.5, (hpBarW - 3) * hpPct, hpBarH - 3, 5);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`HP ${Math.ceil(hp)}`, hpBarX + hpBarW / 2, hpBarY + 10);
+
+        // Stamina bar (Center right)
+        const stBarX = hpBarX + hpBarW + 8;
+        const stBarY = hpBarY;
+        const stBarW = hpBarW * 0.85;
+        const stBarH = hpBarH;
+
+        ctx.fillStyle = '#05101a';
+        ctx.beginPath();
+        ctx.roundRect(stBarX, stBarY, stBarW, stBarH, 7);
+        ctx.fill();
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const stPct = Math.max(0, stamina / 100);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.roundRect(stBarX + 1.5, stBarY + 1.5, (stBarW - 3) * stPct, stBarH - 3, 5);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('BOOST', stBarX + stBarW / 2, stBarY + 10);
+
+        // Audio toggle & Score (Right)
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(audioMuted ? '🔇' : '🔊', barW - 55, barY + 22);
+
+        ctx.fillStyle = '#ffd700';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(String(Math.floor(score)).padStart(4, '0'), barW - 5, barY + 22);
+
+        // Row 2: Strait of Messina progress bar across full bottom
+        const progBarX = barX + 10;
+        const progBarY = barY + 36;
+        const progBarW = barW - 20;
+        const progBarH = 10;
+
+        ctx.fillStyle = '#05101a';
+        ctx.beginPath();
+        ctx.roundRect(progBarX, progBarY, progBarW, progBarH, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#b87333';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const progPct = Math.min(1, distanceMeters / totalDistance);
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.roundRect(progBarX + 1.5, progBarY + 1.5, (progBarW - 3) * progPct, progBarH - 3, 3.5);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffd700';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`STRAIT: ${Math.floor(progPct * 100)}% (${Math.floor(distanceMeters)}M)`, progBarX + progBarW / 2, progBarY + 8);
+      }
+
+      // Danger Alert Badge (Centered below HUD)
+      const distToVortex = Math.hypot(whirlpool.x - player.x, whirlpool.y - player.y);
+      if (distToVortex < whirlpool.radius * 1.15) {
+        ctx.save();
+        ctx.translate(W / 2, barY + barH + 18);
+
+        ctx.fillStyle = 'rgba(153, 27, 27, 0.95)';
+        ctx.beginPath();
+        ctx.roundRect(-160, -12, 320, 24, 12);
+        ctx.fill();
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚠️ DANGER: CHARYBDIS SUCTION EXTREME!', 0, 4);
+        ctx.restore();
+      }
+    }
+
+    // --- ON-SCREEN VIRTUAL JOYSTICK & BOOST BUTTON (TOUCH DEVICES) ---
+    function drawVirtualControls(ctx) {
+      // Draw Joystick Base on Bottom-Left
+      ctx.save();
+      ctx.globalAlpha = joystick.active ? 0.8 : 0.45;
+
+      // Outer Ring
+      ctx.fillStyle = 'rgba(10, 25, 45, 0.6)';
+      ctx.beginPath();
+      ctx.arc(joystick.baseX, joystick.baseY, joystick.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0, 200, 255, 0.8)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // D-Pad Directional Arrows Indicators
+      ctx.fillStyle = 'rgba(0, 220, 255, 0.6)';
+      const arrDist = joystick.radius - 12;
+      // Top
+      ctx.beginPath();
+      ctx.moveTo(joystick.baseX, joystick.baseY - arrDist);
+      ctx.lineTo(joystick.baseX - 6, joystick.baseY - arrDist + 7);
+      ctx.lineTo(joystick.baseX + 6, joystick.baseY - arrDist + 7);
+      ctx.fill();
+      // Bottom
+      ctx.beginPath();
+      ctx.moveTo(joystick.baseX, joystick.baseY + arrDist);
+      ctx.lineTo(joystick.baseX - 6, joystick.baseY + arrDist - 7);
+      ctx.lineTo(joystick.baseX + 6, joystick.baseY + arrDist - 7);
+      ctx.fill();
+      // Left
+      ctx.beginPath();
+      ctx.moveTo(joystick.baseX - arrDist, joystick.baseY);
+      ctx.lineTo(joystick.baseX - arrDist + 7, joystick.baseY - 6);
+      ctx.lineTo(joystick.baseX - arrDist + 7, joystick.baseY + 6);
+      ctx.fill();
+      // Right
+      ctx.beginPath();
+      ctx.moveTo(joystick.baseX + arrDist, joystick.baseY);
+      ctx.lineTo(joystick.baseX + arrDist - 7, joystick.baseY - 6);
+      ctx.lineTo(joystick.baseX + arrDist - 7, joystick.baseY + 6);
+      ctx.fill();
+
+      // Joystick Thumb Stick
+      ctx.fillStyle = joystick.active ? 'rgba(0, 240, 255, 0.85)' : 'rgba(255, 255, 255, 0.7)';
+      ctx.beginPath();
+      ctx.arc(joystick.x, joystick.y, joystick.stickRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Draw Boost Button on Bottom-Right
+      ctx.globalAlpha = boostBtn.active ? 0.9 : 0.55;
+
+      ctx.fillStyle = boostBtn.active ? 'rgba(0, 200, 255, 0.6)' : 'rgba(10, 30, 50, 0.65)';
+      ctx.beginPath();
+      ctx.arc(boostBtn.x, boostBtn.y, boostBtn.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = boostBtn.active ? '#ffffff' : '#00ffff';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⚡ BOOST', boostBtn.x, boostBtn.y);
+
+      ctx.restore();
+    }
+
+    // --- OVERLAY MODALS ---
+    function drawModals(ctx) {
+      if (gameState === 'DEFEAT') {
+        ctx.fillStyle = 'rgba(10, 4, 4, 0.88)';
+        ctx.fillRect(0, 0, W, H);
+
+        const bw = Math.min(440, W - 40);
+        const bh = 260;
+        const bx = W / 2 - bw / 2;
+        const by = H / 2 - bh / 2;
+
+        ctx.fillStyle = '#150808';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 12);
+        ctx.fill();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ef4444';
+        ctx.font = 'bold 22px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('GALLEY SUNK', W / 2, by + 45);
+
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = '10px monospace';
+        ctx.fillText(defeatReason, W / 2, by + 78);
+
+        ctx.fillStyle = '#ffd700';
+        ctx.font = '11px monospace';
+        ctx.fillText(`Distance: ${Math.floor(distanceMeters)}M | Score: ${Math.floor(score)}`, W / 2, by + 125);
+
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 120, by + 165, 240, 42, 8);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText('TAP OR PRESS R TO RETRY', W / 2, by + 190);
+      } else if (gameState === 'VICTORY') {
+        ctx.fillStyle = 'rgba(4, 12, 22, 0.88)';
+        ctx.fillRect(0, 0, W, H);
+
+        const bw = Math.min(480, W - 40);
+        const bh = 280;
+        const bx = W / 2 - bw / 2;
+        const by = H / 2 - bh / 2;
+
+        ctx.fillStyle = '#081726';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 12);
+        ctx.fill();
+        ctx.strokeStyle = '#ffd700';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffd700';
+        ctx.font = 'bold 24px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('VICTORY: STRAIT ESCAPED!', W / 2, by + 48);
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = '11px monospace';
+        ctx.fillText('You Outmaneuvered Scylla & Charybdis!', W / 2, by + 80);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '10px monospace';
+        ctx.fillText(`Hull Remaining: ${Math.ceil(hp)} HP`, W / 2, by + 118);
+        ctx.fillText(`Voyage Time: ${Math.floor(voyageTime)}s | Final Score: ${Math.floor(score + hp * 10)}`, W / 2, by + 142);
+
+        ctx.fillStyle = '#ffd700';
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText('Title: Master Navigator of the Aegean', W / 2, by + 170);
+
+        ctx.fillStyle = '#d4af37';
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 130, by + 198, 260, 44, 8);
+        ctx.fill();
+
+        ctx.fillStyle = '#000000';
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText('TAP OR PRESS R TO PLAY AGAIN', W / 2, by + 224);
+      } else if (gameState === 'PAUSED') {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#ffd700';
+        ctx.font = 'bold 20px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('VOYAGE PAUSED (PRESS P TO RESUME)', W / 2, H / 2);
+      }
+    }
+
+    // --- BULLETPROOF HIGH-PERFORMANCE GAME LOOP ---
+    let lastTime = performance.now();
+
+    function gameLoop(now) {
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+
+      if (gameState === 'PLAYING') {
+        voyageTime += dt;
+
+        // Updates
+        whirlpool.update(player);
+        player.update(keys, whirlpool);
+        scylla.update(player, fireballs);
+
+        // Wall of Fire Fireballs
+        fireballs.forEach(fb => fb.update(player));
+        fireballs = fireballs.filter(fb => fb.active);
+
+        // Particles & Shockwaves
+        particles.forEach(p => {
+          if (p.isRing) {
+            p.radius += (p.maxRadius - p.radius) * 0.15;
+            p.life -= 0.05;
+          } else {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.life -= (p.decay || 0.04);
+          }
+        });
+        for (let i = particles.length - 1; i >= 0; i--) {
+          if (particles[i].life <= 0) particles.splice(i, 1);
+        }
+
+        // Floating Damage Texts
+        floatingTexts.forEach(ft => {
+          ft.y += ft.vy;
+          ft.alpha -= 0.025;
+        });
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+          if (floatingTexts[i].alpha <= 0) floatingTexts.splice(i, 1);
+        }
+
+        // Powerups
+        powerups.forEach(p => p.update());
+        powerups = powerups.filter(p => p.active);
+
+        if (Math.random() < 0.003 && powerups.length < 2) {
+          const rx = W * 0.22 + Math.random() * (W * 0.42);
+          const pType = Math.random() < 0.45 ? 'hp' : (Math.random() < 0.75 ? 'shield' : 'speed');
+          powerups.push(new Powerup(rx, -20, pType));
+        }
+
+        // Whirlpool Core Collision (Instant Death if dist < 45px)
+        const dx = whirlpool.x - player.x;
+        const dy = whirlpool.y - player.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 45) {
+          triggerDefeat('Swallowed by Charybdis!');
+        }
+
+        // Powerup vs Player Collision
+        powerups.forEach(p => {
+          if (p.active && Math.hypot(p.x - player.x, p.y - player.y) < p.radius + 22) {
+            p.active = false;
+            playPowerupSound();
+            score += 150;
+            if (p.type === 'hp') {
+              hp = Math.min(maxHp, hp + 30);
+              addFloatingText('+30 HP', player.x, player.y - 30, '#10b981');
+            } else if (p.type === 'shield') {
+              player.shieldTimer = 300;
+              addFloatingText('SHIELD UP!', player.x, player.y - 30, '#00d2ff');
+            } else if (p.type === 'speed') {
+              stamina = 100;
+              addFloatingText('STAMINA MAX!', player.x, player.y - 30, '#ffd700');
+            }
+          }
+        });
+
+        // Finish Line Victory Trigger (Reaching Finish Line Arch / 1000m)
+        if (player.y <= finishLine.y || distanceMeters >= totalDistance) {
+          triggerVictory();
+        }
+      }
+
+      // --- RENDER PIPELINE WITH CAMERA SHAKE & FLASH ---
+      ctx.clearRect(0, 0, W, H);
+
+      ctx.save();
+      if (screenShake > 0) {
+        const shakeX = (Math.random() * 2 - 1) * screenShake;
+        const shakeY = (Math.random() * 2 - 1) * screenShake;
+        ctx.translate(shakeX, shakeY);
+        screenShake *= 0.88;
+        if (screenShake < 0.2) screenShake = 0;
+      }
+
+      drawEnvironment(ctx);
+      finishLine.draw(ctx, distanceMeters / totalDistance);
+      whirlpool.draw(ctx);
+
+      // Render Particles & Shockwaves
+      particles.forEach(p => {
+        if (p.isRing) {
+          ctx.save();
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = p.color;
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1.0;
+        }
+      });
+
+      powerups.forEach(p => p.draw(ctx));
+      player.draw(ctx);
+      fireballs.forEach(fb => fb.draw(ctx));
+      scylla.draw(ctx);
+
+      // Render Floating Damage Texts
+      floatingTexts.forEach(ft => {
+        ctx.save();
+        ctx.font = 'bold 14px monospace';
+        ctx.fillStyle = ft.color;
+        ctx.globalAlpha = Math.max(0, ft.alpha);
+        ctx.textAlign = 'center';
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      });
+
+      // Red Screen Flash Overlay on Direct Hit
+      if (flashIntensity > 0) {
+        ctx.fillStyle = `rgba(255, 20, 20, ${flashIntensity * 0.35})`;
+        ctx.fillRect(0, 0, W, H);
+        flashIntensity *= 0.88;
+        if (flashIntensity < 0.02) flashIntensity = 0;
+      }
+
+      ctx.restore();
+
+      // Render On-Screen Touch Controls (Mobile Virtual Joystick & Boost Button)
+      drawVirtualControls(ctx);
+
+      drawHUD(ctx);
+      drawModals(ctx);
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Initialize and start immediately
+    resize();
+    requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
